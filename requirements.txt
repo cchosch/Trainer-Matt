@@ -1,0 +1,2 @@
+numpy==2.5.5
+royalesim==0.1.58
