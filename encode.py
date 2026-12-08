@@ -2,13 +2,12 @@ import royalesim as rs
 import json 
 import random
 import numpy as np
+import torch
 
 F = {name: i for i, name in enumerate(rs.ENTITY_FIELDS)}
 MAX_UNITS = 64
 b = rs.Battle(card_names=None, slot_of_k=[[0,1,2], [0,1,2]])
 ids = {row[0]: i for i, row in enumerate(json.loads(b.catalogue_json()))}
-card_names = ['HogRider', 'Earthquake', 'Cannon', 'Firecracker',
-              'MightyMiner', 'Skeletons', 'ElectroSpirit', 'Log']
 
 def encode(team, s):
     me = s['players'][team]
@@ -53,3 +52,9 @@ def encode(team, s):
     glob = np.array([my_elixir, time_elapsed, overtime, left_tower, right_tower, king_tower, op_left_tower, op_right_tower, op_king_tower], dtype=np.float32)
 
     return glob, units, unit_ids, hand_ids, next_card_id
+
+def to_tensor(g):
+    return torch.from_numpy(g).float().unsqueeze(0)
+
+def to_tensor_ids(c):
+    return torch.from_numpy(c).long().unsqueeze(0)
