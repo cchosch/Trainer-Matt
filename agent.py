@@ -19,10 +19,16 @@ def tile_to_xy(tile, team):
 def act(policy, team, b):
     s = json.loads(b.state_json())
     me = s['players'][team]
-    glob = to_tensor(encode(team, s)[0])
+
+    g, u, uid, hid, nid = encode(team, s)
+    glob = to_tensor(g)
+    units = to_tensor(u)
+    unit_ids = to_tensor_ids(uid)
+    hand_ids = to_tensor_ids(hid)
+    next_card_id = torch.tensor([nid])
 
     with torch.no_grad():
-        which, where = policy(glob)
+        which, where = policy(glob, units, unit_ids, hand_ids, next_card_id)
     illegal = [cost * 1000 > me['elixir_milli'] for cost in me['hand_costs']] + [False]
     slot = sample(which, torch.tensor(illegal))
     if slot == 4:

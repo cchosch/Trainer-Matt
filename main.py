@@ -7,8 +7,9 @@ from agent import act
 from model import Policy
 import time
 from collections import Counter
+from sim import make_battle
 
-b = rs.Battle(card_names=None, slot_of_k=[[0,1,2], [0,1,2]])
+b = make_battle()
 ids = {row[0]: i for i, row in enumerate(json.loads(b.catalogue_json()))}
 card_names = ['HogRider', 'Earthquake', 'Cannon', 'Firecracker',
               'MightyMiner', 'Skeletons', 'ElectroSpirit', 'Log']
@@ -24,26 +25,8 @@ def random_action(b, team, rng):
 
 
 
-deck = [ids[n] for n in card_names]
 
-policy = Policy()
+    
 
 
-wins = Counter()
-rows = {0: Counter(), 1: Counter()}
-cards = {0: Counter(), 1: Counter()}
-
-for i in range(1000):
-    b.reset(seed=i, decks=[deck, deck], shuffle=1, start_tick=0, elixir_milli=[5000,5000], tower_hp=None, spawns=[])
-    while not json.loads(b.state_json())['game_over']:
-        cmds = [c for c in (act(policy, 0, b), act(policy, 1, b)) if c is not None]
-        result = b.step(cmds, 10)
-        for cmd, r in zip(cmds, result):
-            team = cmd[0]
-            if r[1] == 0:
-                cards[team][r[0]] += 1               # card_id
-                rows[team][r[4] // rs.SUBTILE] += 1 
-    wins[json.loads(b.state_json())['winner']] += 1
-
-print(wins)
 

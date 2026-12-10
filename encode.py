@@ -3,10 +3,11 @@ import json
 import random
 import numpy as np
 import torch
+from sim import make_battle
 
 F = {name: i for i, name in enumerate(rs.ENTITY_FIELDS)}
 MAX_UNITS = 64
-b = rs.Battle(card_names=None, slot_of_k=[[0,1,2], [0,1,2]])
+b = make_battle()
 ids = {row[0]: i for i, row in enumerate(json.loads(b.catalogue_json()))}
 
 def encode(team, s):
