@@ -44,10 +44,10 @@ HOG_EQ_DECK: list[int] = [NAME_TO_ID[n] for n in HOG_EQ_NAMES]
 
 
 def new_game(b: rs.Battle, decks: list[list[int]], seed: int = 0, shuffle: int = 1,
-             **kwargs: Any) -> rs.Battle:
+             elixir_milli: int = 5000, **kwargs: Any) -> rs.Battle:
     """Start a standard battle: 5 elixir each, full towers, empty board."""
     b.reset(seed=seed, decks=decks, shuffle=shuffle, start_tick=0,
-            elixir_milli=[5000, 5000], tower_hp=None, spawns=[], **kwargs)
+            elixir_milli=[elixir_milli, elixir_milli], tower_hp=None, spawns=[], **kwargs)
     return b
 
 

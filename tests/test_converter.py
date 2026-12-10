@@ -373,3 +373,115 @@ def test_real_replays_mostly_reproduce() -> None:
         rows += len(res.samples)
     assert np.median(accepted) >= 0.9
     assert rows > 1000
+
+
+# -- fidelity fixes ----------------------------------------------------------------------------
+
+def test_defaults_match_the_measured_settings() -> None:
+    assert PLAY_DELAY == 0 and converter.MAX_WAIT == 60
+
+
+def test_move_short_of_elixir_is_learned_from_when_it_becomes_affordable() -> None:
+    events = [_event("team", 100, "hog-rider", 171000, 207000, 0),
+              _event("team", 110, "mighty-miner", 171000, 207000, 1)]
+    res = replay_game(_payload(events), ["team"], noop_every=0)
+    assert res.outcomes == {"OK": 2}
+    data = res.samples.arrays()
+    assert len(data['slot']) == 2
+    # the second row is taken later than its recorded tick, with the card affordable
+    assert data['glob'][1, 1] > 110 / 6000
+    assert data['card_mask'][1, data['slot'][1]]
+    assert data['hand_ids'][1, data['slot'][1]] == NAME_TO_ID["MightyMiner"] + 1
+
+
+def test_start_elixir_is_passed_to_the_simulator() -> None:
+    events = [_event("team", 100, "hog-rider", 171000, 207000, 0),
+              _event("team", 110, "mighty-miner", 171000, 207000, 1)]
+    short = replay_game(_payload(events), [], noop_every=0, max_wait=0)
+    assert short.outcomes["NOT_ENOUGH_ELIXIR"] == 1
+    assert replay_game(_payload(events), [], noop_every=0, max_wait=0,
+                       start_elixir=7000).outcomes == {"OK": 2}
+
+
+def test_refused_tile_is_moved_to_a_neighbour() -> None:
+    b = make_battle()
+    new_game(b, [HOG_EQ_DECK, HOG_EQ_DECK], shuffle=0)
+    b.step([], 300)
+    # a troop one tile over the river line is refused there but legal on its own side
+    slot = 0
+    refused = next((x, y) for y in range(15 * T + T // 2, 18 * T, T) for x in [171000]
+                   if b.check_deploy(0, slot, x, y) != OK)
+    near = converter._nearby_legal(b, 0, slot, *refused)
+    assert near is not None and b.check_deploy(0, slot, *near) == OK
+    assert abs(near[0] - refused[0]) <= 2 * T and abs(near[1] - refused[1]) <= 2 * T
+    # nothing legal within reach deep in enemy territory
+    assert converter._nearby_legal(b, 0, slot, 171000, 28 * T + T // 2) is None
+
+
+def test_relocated_moves_are_counted_and_labelled_with_the_landing_tile() -> None:
+    b = make_battle()
+    new_game(b, [HOG_EQ_DECK, HOG_EQ_DECK], shuffle=0)
+    b.step([], 300)
+    x, y = next((171000, yy) for yy in range(15 * T + T // 2, 18 * T, T)
+                if b.check_deploy(0, 0, 171000, yy) != OK)
+    res = replay_game(_payload([_event("team", 300, "hog-rider", x, y)]), ["team"], noop_every=0)
+    assert res.outcomes == {"OK": 1} and res.relocated == 1
+    tile = int(res.samples.tile[0])
+    assert tile != xy_to_tile(x, y, 0)
+    new_game(b, [HOG_EQ_DECK, HOG_EQ_DECK], shuffle=0)
+    b.step([], 300)
+    assert b.check_deploy(0, 0, *tile_to_xy(tile, 0)) == OK
+
+
+def _with_end(payload: dict[str, Any], seconds: float, team_hp: tuple[int, int, int],
+              opp_hp: tuple[int, int, int]) -> dict[str, Any]:
+    payload["replay"] = {"duration": {"timeline_seconds": seconds}}
+    for side, (king, p0, p1) in (("team", team_hp), ("opponent", opp_hp)):
+        payload["battle"][side]["players"][0]["source_final_tower_hp"] = {
+            "king": king, "princess0": p0, "princess1": p1, "total": king + p0 + p1}
+    return payload
+
+
+def test_tower_error_is_zero_for_an_untouched_game() -> None:
+    full = (4824, 3052, 3052)
+    b = make_battle()
+    res = replay_game(_with_end(_payload([]), 100.0, full, full), [], b, noop_every=0)
+    assert res.tower_error == pytest.approx(0.0)
+    # the simulator ran on to the real end: the marker minus its lag
+    assert get_state(b)['tick'] == 2000 - converter.END_MARKER_LAG
+
+
+def test_tower_error_measures_the_gap_and_ignores_princess_order() -> None:
+    full = (4824, 3052, 3052)
+    one_down = replay_game(_with_end(_payload([]), 100.0, full, (4824, 3052, 0)), [], noop_every=0)
+    assert one_down.tower_error == pytest.approx(1 / 6)       # one of six towers fully wrong
+    swapped = replay_game(_with_end(_payload([]), 100.0, full, (4824, 0, 3052)), [], noop_every=0)
+    assert swapped.tower_error == pytest.approx(1 / 6)
+
+
+def test_tower_error_is_none_without_recorded_health() -> None:
+    assert replay_game(_payload([]), [], noop_every=0).tower_error is None
+
+
+def test_uses_tower_troop() -> None:
+    payload = _payload([])
+    assert not converter.uses_tower_troop(payload)
+    payload["battle"]["opponent"]["players"][0]["tower_card"]["card_key"] = "royal-chef"
+    assert converter.uses_tower_troop(payload)
+
+
+def test_convert_drops_tower_troop_games_unless_asked(tmp_path: Any) -> None:
+    import json
+    import pandas as pd
+
+    chef = _payload(_scripted_events())
+    chef["battle"]["team"]["players"][0]["tower_card"]["card_key"] = "royal-chef"
+    src = tmp_path / "replays.parquet"
+    pd.DataFrame({"payload_json": [json.dumps(p) for p in (_payload(_scripted_events()), chef)]}
+                 ).to_parquet(src)
+    out = tmp_path / "data.npz"
+    dropped = convert(str(src), str(out))
+    assert dropped['tower_troop_games'] == 1 and dropped['kept'] == 1
+    kept = convert(str(src), str(out), keep_tower_troops=True)
+    assert kept['tower_troop_games'] == 0 and kept['kept'] == 2
+    assert kept['rows'] == 2 * dropped['rows']

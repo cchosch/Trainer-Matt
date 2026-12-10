@@ -67,36 +67,47 @@ running both players' moves through the simulator:
 
 - The original shuffle is not recorded, so each deck's starting order is worked out from the
   order its cards were played.
-- A training row is the state at the moment the player tapped; the card lands 20 ticks later,
-  matching the game's one-second play delay.
+- A training row is the state at the recorded tick of the move. If the simulator's elixir is
+  briefly short (it runs up to about one elixir behind the real players early on), the move waits
+  up to 3 seconds and the row is taken when it becomes affordable.
+- A placement the simulator refuses at the edge of the deploy area moves to the nearest legal
+  tile within two tiles.
 - "Wait" rows are sampled every 20 ticks when the player could afford a card and chose not to play.
-- Games where fewer than 90% of the moves could be reproduced are dropped.
+- Dropped: games where fewer than 90% of the moves could be reproduced, and games with a tower
+  troop other than the Tower Princess (`--keep-tower-troops` keeps them).
 
 ### Results so far
 
-Converting the 6,488 filtered replays keeps 5,568 games and gives 1,142,391 rows (229,399 card
-plays, 11,959 ability presses, 901,033 waits). The simulator accepts 97.4% of the human moves made
-while its game is still running.
+Of the 6,488 filtered replays, 559 are dropped for tower troops and 5,827 of the rest are kept,
+giving 1,167,302 rows (250,301 card plays, 12,383 ability presses, 904,618 waits).
 
-Four epochs of `train_il.py` on that set, then 100 games against the random player
-(`evaluate.py --games 100 --seed 1000`):
+| Fidelity of the rebuilt games | |
+|---|---|
+| Human moves the simulator accepts | 99.4% |
+| Mean gap to the real final tower health | 0.12 of a tower |
+| Same winner as the real game | 76% (3,309 of 4,369 decided) |
 
-| Policy | Wins | Crowns for / against |
-|---|---|---|
-| Untrained | 13 | 0.20 / 1.14 |
-| Imitation (`policy_il.pt`) | 97 | 1.95 / 0.41 |
+Four epochs of `train_il.py` on that set, with sampled moves (`evaluate.py`):
 
-Moves are sampled from the policy. With `--greedy` a cloned policy almost never plays a card,
-because waiting is the most likely choice at nearly every single moment. `train_rl.py` has only
-been smoke-tested (a few updates); no RL result is claimed yet.
+| Match-up | Wins |
+|---|---|
+| Untrained network vs random player | 13 of 100 |
+| Imitation vs random player | 99 of 100 |
+| Imitation vs untrained network | 50 of 50 |
+
+With `--greedy` a cloned policy almost never plays a card, because waiting is the most likely
+choice at nearly every single moment. `train_rl.py` has only been smoke-tested (a few updates);
+no RL result is claimed yet.
 
 ### Known limits
 
-- In 2,543 of the kept games the simulated match ends before the real one, and where the
-  simulator reaches a result it agrees with the real winner 64% of the time.
-
-- Rebuilt states are approximations. The simulator and the real game drift apart over a match
-  (tower troops other than the Tower Princess are not modelled, and exact timing is unknown), so
-  late-game rows are less trustworthy than early ones.
+- Rebuilt states are approximations. About a quarter of rebuilt games end with a different
+  winner from the real one, and the gap grows over a match, so late-game rows are less
+  trustworthy than early ones.
+- Starting both players at 6 elixir (`--start-elixir 6000`) reproduces the real games better
+  (84% same winner on a 300-game sample, against 77%), but the elixir value in training rows
+  is then up to one higher than `RoyaleEnv` shows the bot. The default stays at the real 5.
+- The random player and an untrained network are weak opponents; nothing here shows the bot
+  plays like a strong human.
 - Evolved Mirror is not supported by the simulator and is played as plain Mirror.
 - The opponent's hand and elixir are hidden from the policy, as in the real game.
